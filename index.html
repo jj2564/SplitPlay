@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube 四分割同步播放器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        surface: '#0f0f11',
+                        panel: '#18181b',
+                        borderline: '#27272a',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background-color: #09090b;
+            color: #f4f4f5;
+        }
+        #quad-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: 1fr 1fr;
+            width: 100vw;
+            height: 100vh;
+            gap: 2px;
+            background-color: #18181b;
+        }
+        .yt-container iframe {
+            width: 100%;
+            height: 100%;
+            border: 0;
+            display: block;
+        }
+        .slot-audio-active {
+            box-shadow: inset 0 0 0 2px #10b981;
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #52525b; }
+        .toolbar-transition {
+            transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+        }
+    </style>
+</head>
+<body class="font-sans antialiased select-none relative">
+
+    <header id="control-bar" class="toolbar-transition fixed top-0 left-0 right-0 z-40 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 shadow-2xl px-3 py-2">
+        <div class="max-w-full mx-auto flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-7 h-7 rounded-lg bg-red-600/20 border border-red-500/30 flex items-center justify-center text-red-500">
+                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+                        </svg>
+                    </div>
+                    <h1 class="text-sm font-semibold tracking-wide text-zinc-100 hidden sm:block">YT 四分割同步播放器</h1>
+                </div>
+
+                <!-- 單選發聲選擇框 -->
+                <div id="audio-selector" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs">
+                    <span class="text-zinc-400 mr-0.5">發聲：</span>
+                    <label class="flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded hover:bg-zinc-800">
+                        <input type="radio" name="audio-slot" value="-1" class="accent-emerald-500">
+                        <span>無</span>
+                    </label>
+                    <label class="flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded hover:bg-zinc-800">
+                        <input type="radio" name="audio-slot" value="0" class="accent-emerald-500">
+                        <span>1</span>
+                    </label>
+                    <label class="flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded hover:bg-zinc-800">
+                        <input type="radio" name="audio-slot" value="1" class="accent-emerald-500">
+                        <span>2</span>
+                    </label>
+                    <label class="flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded hover:bg-zinc-800">
+                        <input type="radio" name="audio-slot" value="2" class="accent-emerald-500">
+                        <span>3</span>
+                    </label>
+                    <label class="flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded hover:bg-zinc-800">
+                        <input type="radio" name="audio-slot" value="3" class="accent-emerald-500">
+                        <span>4</span>
+                    </label>
+                </div>
+
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <button id="btn-play-all" type="button" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-600/30 active:scale-95 transition">
+                        <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        <span>全部播放</span>
+                    </button>
+                    <button id="btn-pause-all" type="button" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-600/20 text-amber-400 border border-amber-500/30 hover:bg-amber-600/30 active:scale-95 transition">
+                        <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                        <span>全部暫停</span>
+                    </button>
+                    <button id="btn-mute-all" type="button" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-800 text-zinc-300 border border-zinc-700 hover:bg-zinc-700 active:scale-95 transition">
+                        <svg id="icon-mute-all" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/>
+                        </svg>
+                        <span id="text-mute-all">全部靜音</span>
+                    </button>
+                    <button id="btn-toggle-inputs" type="button" class="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-zinc-800/80 text-zinc-300 border border-zinc-700 hover:bg-zinc-700 active:scale-95 transition" title="顯示/隱藏網址輸入列">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                        </svg>
+                        <span class="hidden md:inline">網址列</span>
+                    </button>
+                    <button id="btn-hide-bar" type="button" class="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-zinc-800 text-zinc-300 border border-zinc-700 hover:bg-zinc-700 active:scale-95 transition" title="收合控制列進入純觀賞模式">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/>
+                        </svg>
+                        <span>收合介面</span>
+                    </button>
+                </div>
+            </div>
+
+            <div id="url-inputs-row" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1.5 border-t border-zinc-800/70"></div>
+        </div>
+    </header>
+
+    <button id="btn-show-bar" type="button" class="fixed top-2 left-1/2 -translate-x-1/2 z-40 hidden items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-zinc-900/85 hover:bg-zinc-800 text-zinc-200 border border-zinc-700/80 backdrop-blur-md shadow-xl text-xs font-medium transition-all opacity-60 hover:opacity-100">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+        </svg>
+        <span>展開控制列</span>
+    </button>
+
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200 px-4 py-2 rounded-xl bg-zinc-900/95 border border-zinc-700 text-zinc-100 text-xs font-medium shadow-2xl backdrop-blur-md">
+        提示訊息
+    </div>
+
+    <main id="quad-grid">
+        <section class="relative bg-zinc-950 overflow-hidden flex items-center justify-center group" data-slot="0">
+            <div id="player-0" class="yt-container w-full h-full"></div>
+            <div id="empty-0" class="absolute inset-0 flex flex-col items-center justify-center p-4 bg-zinc-950 z-10"></div>
+        </section>
+        <section class="relative bg-zinc-950 overflow-hidden flex items-center justify-center group" data-slot="1">
+            <div id="player-1" class="yt-container w-full h-full"></div>
+            <div id="empty-1" class="absolute inset-0 flex flex-col items-center justify-center p-4 bg-zinc-950 z-10"></div>
+        </section>
+        <section class="relative bg-zinc-950 overflow-hidden flex items-center justify-center group" data-slot="2">
+            <div id="player-2" class="yt-container w-full h-full"></div>
+            <div id="empty-2" class="absolute inset-0 flex flex-col items-center justify-center p-4 bg-zinc-950 z-10"></div>
+        </section>
+        <section class="relative bg-zinc-950 overflow-hidden flex items-center justify-center group" data-slot="3">
+            <div id="player-3" class="yt-container w-full h-full"></div>
+            <div id="empty-3" class="absolute inset-0 flex flex-col items-center justify-center p-4 bg-zinc-950 z-10"></div>
+        </section>
+    </main>
+
+    <script>
+        const STORAGE_KEY = 'yt_quad_player_videos_v1';
+        const AUDIO_STORAGE_KEY = 'yt_quad_player_audio_slot_v1';
+        const SLOT_LABELS = ['左上 (1)', '右上 (2)', '左下 (3)', '右下 (4)'];
+
+        let videoIds = ['', '', '', ''];
+        let players = [null, null, null, null];
+        let isApiReady = false;
+        let isAllMuted = false;
+        let activeAudioSlot = -1; // -1: 全部靜音, 0..3: 僅該區塊發聲
+
+        let toastTimer = null;
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.classList.remove('opacity-0');
+            toast.classList.add('opacity-100');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0');
+            }, 2400);
+        }
+
+        function extractVideoId(input) {
+            if (!input) return null;
+            const trimmed = input.trim();
+            if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+            try {
+                const urlStr = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+                const url = new URL(urlStr);
+                const host = url.hostname.replace(/^www\./, '').toLowerCase();
+                if (host === 'youtu.be') {
+                    const id = url.pathname.split('/').filter(Boolean)[0];
+                    return (id && id.length >= 11) ? id.slice(0, 11) : null;
+                }
+                if (host.includes('youtube.com') || host.includes('youtube-nocookie.com')) {
+                    const vParam = url.searchParams.get('v');
+                    if (vParam && vParam.length >= 11) return vParam.slice(0, 11);
+                    const pathParts = url.pathname.split('/').filter(Boolean);
+                    const keywordIdx = pathParts.findIndex(p => ['live', 'shorts', 'embed', 'v'].includes(p));
+                    if (keywordIdx !== -1 && pathParts[keywordIdx + 1]) {
+                        return pathParts[keywordIdx + 1].slice(0, 11);
+                    }
+                }
+            } catch (e) {}
+            const match = trimmed.match(/(?:v=|\/live\/|\/shorts\/|\/embed\/|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+            return match ? match[1] : null;
+        }
+
+        function loadSavedVideos() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed) && parsed.length === 4) {
+                        videoIds = parsed.map(id => (typeof id === 'string' ? id : ''));
+                    }
+                }
+                const savedAudio = localStorage.getItem(AUDIO_STORAGE_KEY);
+                if (savedAudio !== null) {
+                    const slot = Number(savedAudio);
+                    if ([-1, 0, 1, 2, 3].includes(slot)) activeAudioSlot = slot;
+                }
+            } catch (e) {
+                console.warn('無法讀取 localStorage:', e);
+            }
+        }
+
+        function saveVideos() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(videoIds));
+            } catch (e) {
+                console.warn('無法寫入 localStorage:', e);
+            }
+        }
+
+        function saveAudioSlot() {
+            try {
+                localStorage.setItem(AUDIO_STORAGE_KEY, String(activeAudioSlot));
+            } catch (e) {}
+        }
+
+        function applyAudioSelection(slotIndex, notify = false) {
+            activeAudioSlot = Number(slotIndex);
+            isAllMuted = (activeAudioSlot === -1);
+            saveAudioSlot();
+
+            document.querySelectorAll('input[name="audio-slot"]').forEach(radio => {
+                radio.checked = (Number(radio.value) === activeAudioSlot);
+            });
+
+            for (let i = 0; i < 4; i++) {
+                const section = document.querySelector(`section[data-slot="${i}"]`);
+                if (section) {
+                    section.classList.toggle('slot-audio-active', i === activeAudioSlot);
+                }
+                const p = players[i];
+                if (p && typeof p.mute === 'function' && typeof p.unMute === 'function') {
+                    try {
+                        if (i === activeAudioSlot) {
+                            p.unMute();
+                        } else {
+                            p.mute();
+                        }
+                    } catch (e) {}
+                }
+            }
+
+            const textEl = document.getElementById('text-mute-all');
+            const btnEl = document.getElementById('btn-mute-all');
+            if (isAllMuted) {
+                textEl.textContent = '解除靜音';
+                btnEl.classList.add('bg-red-600/20', 'text-red-400', 'border-red-500/30');
+                btnEl.classList.remove('bg-zinc-800', 'text-zinc-300', 'border-zinc-700');
+            } else {
+                textEl.textContent = '全部靜音';
+                btnEl.classList.remove('bg-red-600/20', 'text-red-400', 'border-red-500/30');
+                btnEl.classList.add('bg-zinc-800', 'text-zinc-300', 'border-zinc-700');
+            }
+
+            if (notify) {
+                showToast(activeAudioSlot === -1 ? '已全部靜音' : `發聲切換為 ${SLOT_LABELS[activeAudioSlot]}`);
+            }
+        }
+
+        function renderPlayerSlot(slotIndex, videoId) {
+            const emptyEl = document.getElementById(`empty-${slotIndex}`);
+            const playerWrapper = document.getElementById(`player-${slotIndex}`);
+            const topInput = document.getElementById(`top-input-${slotIndex}`);
+            if (topInput) topInput.value = videoId || '';
+
+            if (!videoId) {
+                if (players[slotIndex] && typeof players[slotIndex].destroy === 'function') {
+                    try { players[slotIndex].destroy(); } catch (e) {}
+                    players[slotIndex] = null;
+                }
+                playerWrapper.innerHTML = '';
+                emptyEl.classList.remove('hidden');
+                return;
+            }
+
+            emptyEl.classList.add('hidden');
+
+            if (isApiReady && players[slotIndex] && typeof players[slotIndex].cueVideoById === 'function') {
+                try {
+                    players[slotIndex].cueVideoById(videoId);
+                    applyAudioSelection(activeAudioSlot, false);
+                    return;
+                } catch (e) {}
+            }
+
+            if (isApiReady && window.YT && window.YT.Player) {
+                if (players[slotIndex] && typeof players[slotIndex].destroy === 'function') {
+                    try { players[slotIndex].destroy(); } catch (e) {}
+                }
+                playerWrapper.innerHTML = `<div id="yt-iframe-${slotIndex}" class="w-full h-full"></div>`;
+                players[slotIndex] = new YT.Player(`yt-iframe-${slotIndex}`, {
+                    width: '100%',
+                    height: '100%',
+                    videoId: videoId,
+                    playerVars: {
+                        controls: 1,
+                        autoplay: 0,
+                        rel: 0,
+                        modestbranding: 1,
+                        playsinline: 1,
+                        fs: 1
+                    },
+                    events: {
+                        onReady: (event) => {
+                            if (slotIndex === activeAudioSlot) {
+                                event.target.unMute();
+                            } else {
+                                event.target.mute();
+                            }
+                        },
+                        onError: () => {
+                            showToast(`${SLOT_LABELS[slotIndex]} 影片無法播放或被限制嵌入`);
+                        }
+                    }
+                });
+            } else {
+                const embedUrl = `https://www.youtube.com/embed/${videoId}?controls=1&autoplay=0&enablejsapi=1&rel=0&playsinline=1`;
+                playerWrapper.innerHTML = `<iframe id="yt-iframe-${slotIndex}" src="${embedUrl}" title="YouTube player ${slotIndex + 1}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen class="w-full h-full border-0"></iframe>`;
+            }
+        }
+
+        function handleLoadVideo(slotIndex, rawInput) {
+            const videoId = extractVideoId(rawInput);
+            if (!videoId) {
+                showToast('無法辨識的 YouTube 網址或影片 ID');
+                return;
+            }
+            videoIds[slotIndex] = videoId;
+            saveVideos();
+            renderPlayerSlot(slotIndex, videoId);
+            showToast(`已載入 ${SLOT_LABELS[slotIndex]}`);
+        }
+
+        function handleClearSlot(slotIndex) {
+            videoIds[slotIndex] = '';
+            saveVideos();
+            renderPlayerSlot(slotIndex, '');
+            const emptyInput = document.getElementById(`empty-input-${slotIndex}`);
+            if (emptyInput) emptyInput.value = '';
+            showToast(`已清除 ${SLOT_LABELS[slotIndex]}`);
+        }
+
+        function buildUI() {
+            const urlInputsRow = document.getElementById('url-inputs-row');
+            urlInputsRow.innerHTML = '';
+
+            for (let i = 0; i < 4; i++) {
+                const inputGroup = document.createElement('div');
+                inputGroup.className = 'flex items-center gap-1.5 bg-zinc-900/90 border border-zinc-800 rounded-lg px-2 py-1 focus-within:border-zinc-500 transition';
+                inputGroup.innerHTML = `
+                    <label class="flex items-center gap-1 text-[11px] font-medium text-emerald-400 cursor-pointer whitespace-nowrap" title="設為唯一發聲區塊">
+                        <input type="radio" name="audio-slot" value="${i}" class="accent-emerald-500">
+                        <span>${i + 1}</span>
+                    </label>
+                    <input id="top-input-${i}" type="text" placeholder="貼上 ${SLOT_LABELS[i]} 網址/ID" class="w-full bg-transparent text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none min-w-0" />
+                    <button type="button" data-action="load" data-slot="${i}" class="px-2 py-1 text-[11px] font-medium rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition whitespace-nowrap" title="載入影片">載入</button>
+                    <button type="button" data-action="clear" data-slot="${i}" class="p-1 text-zinc-500 hover:text-red-400 rounded hover:bg-zinc-800 transition" title="清除此區塊">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                `;
+                urlInputsRow.appendChild(inputGroup);
+
+                const emptyEl = document.getElementById(`empty-${i}`);
+                emptyEl.innerHTML = `
+                    <div class="w-full max-w-sm flex flex-col items-center gap-3 text-center">
+                        <div class="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-500">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                        </div>
+                        <div>
+                            <p class="text-sm font-medium text-zinc-200">${SLOT_LABELS[i]}</p>
+                            <p class="text-xs text-zinc-500 mt-0.5">貼上 YouTube 網址、直播、Shorts 或影片 ID</p>
+                        </div>
+                        <div class="flex w-full gap-1.5 mt-1">
+                            <input id="empty-input-${i}" type="text" placeholder="https://www.youtube.com/watch?v=..." class="flex-1 min-w-0 bg-zinc-900 border border-zinc-800 focus:border-zinc-500 rounded-lg px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:outline-none transition" />
+                            <button type="button" data-action="empty-load" data-slot="${i}" class="px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold transition whitespace-nowrap active:scale-95">載入</button>
+                        </div>
+                    </div>
+                `;
+            }
+
+            document.querySelectorAll('input[name="audio-slot"]').forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    if (e.target.checked) {
+                        applyAudioSelection(Number(e.target.value), true);
+                    }
+                });
+            });
+
+            for (let i = 0; i < 4; i++) {
+                const topInput = document.getElementById(`top-input-${i}`);
+                const emptyInput = document.getElementById(`empty-input-${i}`);
+                topInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleLoadVideo(i, topInput.value); });
+                emptyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleLoadVideo(i, emptyInput.value); });
+            }
+
+            document.addEventListener('click', (e) => {
+                const btn = e.target.closest('button[data-action]');
+                if (!btn) return;
+                const slot = Number(btn.dataset.slot);
+                const action = btn.dataset.action;
+                if (action === 'load') handleLoadVideo(slot, document.getElementById(`top-input-${slot}`).value);
+                else if (action === 'empty-load') handleLoadVideo(slot, document.getElementById(`empty-input-${slot}`).value);
+                else if (action === 'clear') handleClearSlot(slot);
+            });
+        }
+
+        function bindGlobalControls() {
+            const controlBar = document.getElementById('control-bar');
+            const btnShowBar = document.getElementById('btn-show-bar');
+            const btnHideBar = document.getElementById('btn-hide-bar');
+            const urlInputsRow = document.getElementById('url-inputs-row');
+            const btnToggleInputs = document.getElementById('btn-toggle-inputs');
+
+            document.getElementById('btn-play-all').addEventListener('click', () => {
+                let count = 0;
+                players.forEach(p => {
+                    if (p && typeof p.playVideo === 'function') {
+                        try { p.playVideo(); count++; } catch (e) {}
+                    }
+                });
+                applyAudioSelection(activeAudioSlot, false);
+                showToast(count > 0 ? '已觸發全部播放' : '目前沒有可播放的影片');
+            });
+
+            document.getElementById('btn-pause-all').addEventListener('click', () => {
+                let count = 0;
+                players.forEach(p => {
+                    if (p && typeof p.pauseVideo === 'function') {
+                        try { p.pauseVideo(); count++; } catch (e) {}
+                    }
+                });
+                showToast(count > 0 ? '已觸發全部暫停' : '目前沒有播放中的影片');
+            });
+
+            document.getElementById('btn-mute-all').addEventListener('click', () => {
+                if (activeAudioSlot === -1) {
+                    applyAudioSelection(0, true);
+                } else {
+                    applyAudioSelection(-1, true);
+                }
+            });
+
+            btnToggleInputs.addEventListener('click', () => {
+                urlInputsRow.classList.toggle('hidden');
+            });
+
+            btnHideBar.addEventListener('click', () => {
+                controlBar.style.transform = 'translateY(-100%)';
+                controlBar.style.opacity = '0';
+                btnShowBar.classList.remove('hidden');
+                btnShowBar.classList.add('flex');
+            });
+
+            btnShowBar.addEventListener('click', () => {
+                controlBar.style.transform = 'translateY(0)';
+                controlBar.style.opacity = '1';
+                btnShowBar.classList.add('hidden');
+                btnShowBar.classList.remove('flex');
+            });
+        }
+
+        window.onYouTubeIframeAPIReady = function () {
+            isApiReady = true;
+            for (let i = 0; i < 4; i++) {
+                if (videoIds[i]) renderPlayerSlot(i, videoIds[i]);
+            }
+            applyAudioSelection(activeAudioSlot, false);
+        };
+
+        function init() {
+            loadSavedVideos();
+            buildUI();
+            bindGlobalControls();
+            applyAudioSelection(activeAudioSlot, false);
+
+            const tag = document.createElement('script');
+            tag.src = 'https://www.youtube.com/iframe_api';
+            const firstScriptTag = document.getElementsByTagName('script')[0];
+            firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+            for (let i = 0; i < 4; i++) {
+                renderPlayerSlot(i, videoIds[i]);
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
