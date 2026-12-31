@@ -44,6 +44,11 @@
             gap: 2px;
             background-color: #18181b;
         }
+        /* 主畫面模式：左側大畫面，右側一欄三個小畫面 */
+        #quad-grid.layout-focus {
+            grid-template-columns: 3fr 1fr;
+            grid-template-rows: repeat(3, 1fr);
+        }
         .yt-container iframe {
             width: 100%;
             height: 100%;
@@ -97,6 +102,32 @@
                     </label>
                     <label class="flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded hover:bg-zinc-800">
                         <input type="radio" name="audio-slot" value="3" class="accent-emerald-500">
+                        <span>4</span>
+                    </label>
+                </div>
+
+                <!-- 版面選擇：四分割或指定主畫面 -->
+                <div id="layout-selector" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs">
+                    <span class="text-zinc-400 mr-0.5">版面：</span>
+                    <label class="flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded hover:bg-zinc-800">
+                        <input type="radio" name="layout-focus" value="-1" class="accent-sky-500">
+                        <span>四分割</span>
+                    </label>
+                    <span class="text-zinc-500">主畫面</span>
+                    <label class="flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded hover:bg-zinc-800">
+                        <input type="radio" name="layout-focus" value="0" class="accent-sky-500">
+                        <span>1</span>
+                    </label>
+                    <label class="flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded hover:bg-zinc-800">
+                        <input type="radio" name="layout-focus" value="1" class="accent-sky-500">
+                        <span>2</span>
+                    </label>
+                    <label class="flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded hover:bg-zinc-800">
+                        <input type="radio" name="layout-focus" value="2" class="accent-sky-500">
+                        <span>3</span>
+                    </label>
+                    <label class="flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded hover:bg-zinc-800">
+                        <input type="radio" name="layout-focus" value="3" class="accent-sky-500">
                         <span>4</span>
                     </label>
                 </div>
@@ -169,6 +200,7 @@
     <script>
         const STORAGE_KEY = 'yt_quad_player_videos_v1';
         const AUDIO_STORAGE_KEY = 'yt_quad_player_audio_slot_v1';
+        const LAYOUT_STORAGE_KEY = 'yt_quad_player_focus_slot_v1';
         const SLOT_LABELS = ['左上 (1)', '右上 (2)', '左下 (3)', '右下 (4)'];
 
         let videoIds = ['', '', '', ''];
@@ -176,6 +208,7 @@
         let isApiReady = false;
         let isAllMuted = false;
         let activeAudioSlot = -1; // -1: 全部靜音, 0..3: 僅該區塊發聲
+        let focusSlot = -1; // -1: 四分割, 0..3: 該區塊為左側主畫面，其餘排在右側
 
         let toastTimer = null;
         function showToast(message) {
@@ -229,6 +262,11 @@
                 if (savedAudio !== null) {
                     const slot = Number(savedAudio);
                     if ([-1, 0, 1, 2, 3].includes(slot)) activeAudioSlot = slot;
+                }
+                const savedFocus = localStorage.getItem(LAYOUT_STORAGE_KEY);
+                if (savedFocus !== null) {
+                    const slot = Number(savedFocus);
+                    if ([-1, 0, 1, 2, 3].includes(slot)) focusSlot = slot;
                 }
             } catch (e) {
                 console.warn('無法讀取 localStorage:', e);
@@ -289,6 +327,42 @@
 
             if (notify) {
                 showToast(activeAudioSlot === -1 ? '已全部靜音' : `發聲切換為 ${SLOT_LABELS[activeAudioSlot]}`);
+            }
+        }
+
+        // 只調整 CSS grid 位置，不搬動 DOM，iframe 不會重新載入
+        function applyLayout(slotIndex, notify = false) {
+            focusSlot = Number(slotIndex);
+            try { localStorage.setItem(LAYOUT_STORAGE_KEY, String(focusSlot)); } catch (e) {}
+
+            document.querySelectorAll('input[name="layout-focus"]').forEach(radio => {
+                radio.checked = (Number(radio.value) === focusSlot);
+            });
+
+            const grid = document.getElementById('quad-grid');
+            grid.classList.toggle('layout-focus', focusSlot !== -1);
+
+            let sideRow = 1;
+            for (let i = 0; i < 4; i++) {
+                const section = document.querySelector(`section[data-slot="${i}"]`);
+                const focusBtn = section.querySelector('button[data-action="focus"]');
+                if (focusSlot === -1) {
+                    section.style.gridColumn = '';
+                    section.style.gridRow = '';
+                    focusBtn.title = '設為主畫面';
+                } else if (i === focusSlot) {
+                    section.style.gridColumn = '1';
+                    section.style.gridRow = '1 / span 3';
+                    focusBtn.title = '回到四分割';
+                } else {
+                    section.style.gridColumn = '2';
+                    section.style.gridRow = String(sideRow++);
+                    focusBtn.title = '設為主畫面';
+                }
+            }
+
+            if (notify) {
+                showToast(focusSlot === -1 ? '已切換為四分割' : `主畫面切換為 ${SLOT_LABELS[focusSlot]}`);
             }
         }
 
@@ -416,7 +490,29 @@
                         </div>
                     </div>
                 `;
+
+                // 每格右側中間的懸停按鈕：設為主畫面 / 回到四分割
+                const section = document.querySelector(`section[data-slot="${i}"]`);
+                const focusBtn = document.createElement('button');
+                focusBtn.type = 'button';
+                focusBtn.dataset.action = 'focus';
+                focusBtn.dataset.slot = String(i);
+                focusBtn.className = 'absolute top-1/2 right-2 -translate-y-1/2 z-20 p-1.5 rounded-lg bg-zinc-900/80 border border-zinc-700/80 text-zinc-300 hover:text-white hover:bg-zinc-800 backdrop-blur-md shadow-lg opacity-0 group-hover:opacity-100 transition-opacity';
+                focusBtn.innerHTML = `
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/>
+                    </svg>
+                `;
+                section.appendChild(focusBtn);
             }
+
+            document.querySelectorAll('input[name="layout-focus"]').forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    if (e.target.checked) {
+                        applyLayout(Number(e.target.value), true);
+                    }
+                });
+            });
 
             document.querySelectorAll('input[name="audio-slot"]').forEach(radio => {
                 radio.addEventListener('change', (e) => {
@@ -441,6 +537,7 @@
                 if (action === 'load') handleLoadVideo(slot, document.getElementById(`top-input-${slot}`).value);
                 else if (action === 'empty-load') handleLoadVideo(slot, document.getElementById(`empty-input-${slot}`).value);
                 else if (action === 'clear') handleClearSlot(slot);
+                else if (action === 'focus') applyLayout(focusSlot === slot ? -1 : slot, true);
             });
         }
 
@@ -512,6 +609,7 @@
             buildUI();
             bindGlobalControls();
             applyAudioSelection(activeAudioSlot, false);
+            applyLayout(focusSlot, false);
 
             const tag = document.createElement('script');
             tag.src = 'https://www.youtube.com/iframe_api';
